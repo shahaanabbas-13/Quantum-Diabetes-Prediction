@@ -1,118 +1,94 @@
-# Q-Diabetes application
+# Q-Diabetes application guide
 
-The manual-input Streamlit prediction page runs four classical pipelines:
-Logistic Regression, Random Forest, RBF-SVM, and Gradient Boosting, plus QSVM.
-Each model uses its own saved preprocessing steps. VQC is not available because
-its original trained weights were not saved. The app runs locally and does not
-send submitted values to external services or persist them to application files.
-Report-review values remain in active Streamlit session memory until cleared or
-the session ends.
+This folder contains the Streamlit application, inference services, local OCR worker, model-artifact export scripts, and application tests. The repository-level [`README.md`](../README.md) is the project overview and full clone-to-demo guide; this file focuses on running and understanding the app.
 
-## Run locally
+## What the application provides
 
-The application environment uses Python 3.15. From the repository root in
-PowerShell, create it and install the pinned dependencies:
+| Page | What it does |
+| --- | --- |
+| **New Prediction** | Accepts all eight Pima dataset features and runs the selected saved classical and/or QSVM pipelines independently. |
+| **Report Upload** | Extracts candidate measurements from a PDF or image locally, displays source context and units, lets the user edit values, then requires explicit confirmation of all eight features before inference. |
+| **Model Comparison** | Separates live predictions for the current session from archived held-out test-set metrics. It does not calculate a vote or consensus. |
+| **Research Analytics** | Reads the existing tables and plots from `results/`; it does not recalculate or overwrite experimental results. |
+
+Live inference is available for Logistic Regression, Random Forest, RBF-SVM, Gradient Boosting, and QSVM. VQC is not available for live inference because its original trained weights were not saved. Each available model uses its own saved training-time preprocessing. The app does not fit models during startup.
+
+## Start the application
+
+Use the setup steps in the repository [`README.md`](../README.md) to create the Python 3.15 app environment and provision all five model artifacts. Then, from the repository root with that environment active:
 
 ```powershell
-py -3.15 -m venv venv
-.\venv\Scripts\Activate.ps1
-python -m pip install -r app\requirements.txt
+python -m pip check
 python -m streamlit run app\dashboard.py --server.address 127.0.0.1
 ```
 
-The dashboard can run in the existing app environment while document parsing
-runs in a separate local Python 3.12 worker. The uploaded bytes are passed to
-that worker over stdin; no report file is written. OCR is stopped after 90
-seconds. Set up the worker with:
+Open the local URL printed in the terminal. The five artifacts must exist at:
+
+```text
+models/classical/logistic_regression_pipeline.joblib
+models/classical/random_forest_pipeline.joblib
+models/classical/rbf_svm_pipeline.joblib
+models/classical/gradient_boosting_pipeline.joblib
+models/quantum/qsvm_pipeline.joblib
+```
+
+If an artifact is missing, the relevant prediction reports that it cannot load. Artifacts are intentionally ignored by Git and should be obtained from a trusted project artifact store or reconstructed with the explicit commands documented in the root README.
+
+## Optional PDF and image extraction
+
+The main app uses Python 3.15. The OCR worker runs in a separate Python 3.12 environment. From the repository root in PowerShell:
 
 ```powershell
 py -3.12 -m venv .venv-documents
 .\.venv-documents\Scripts\Activate.ps1
-pip install -r app\requirements-documents.txt
+python -m pip install -r app\requirements-documents.txt
 deactivate
+.\venv\Scripts\Activate.ps1
 ```
 
-From the normal application environment, validate the image and scanned-PDF
-OCR paths using synthetic fixtures only:
+Start the app after the worker is installed. The bridge uses `.venv-documents\Scripts\python.exe` by default. To select another worker executable:
 
 ```powershell
-python -m app.validate_ocr
+$env:QD_OCR_PYTHON = "C:\path\to\worker\Scripts\python.exe"
 ```
 
-The validation covers reduced resolution, a 2.5-degree rotation, alternate
-layout and type size, multiple glucose readings, missing glucose units, scanned
-PDF extraction, and safe rejection of corrupt and password-protected PDFs.
-These are software fixtures, not a substitute for validation on a diverse set
-of real report formats or general medical-report extraction accuracy. **Every
-extracted medical value requires explicit user confirmation regardless of OCR
-confidence.**
+Report upload accepts PDF, PNG, JPG, and JPEG files up to 15 MB. Bytes are passed to the local worker over stdin; no report file or full extracted text is saved by the worker. The worker has a 90-second timeout. Candidate measurements and prediction outputs remain in the current Streamlit session until **Clear report and extracted values** is selected or the session ends.
 
-The worker defaults to `.venv-documents\Scripts\python.exe`. For a different
-location, set `QD_OCR_PYTHON` to the Python 3.12 executable. On this Windows
-machine, Application Control blocked the OCR native DLL when the worker venv
-was under `%TEMP%`; the repo-local worker created by the commands above passed.
-Use a worker location permitted by the target machine's application-control
-policy, then run the synthetic validation command before enabling report uploads.
+OCR output is only a candidate. The user must confirm every feature, including values that were not extracted. Missing data is never guessed; conflicting candidate readings remain for review; random and fasting glucose are not interchangeable. OCR confidence is not a substitute for confirmation.
 
-The application expects these classical artifacts under `models/classical/`:
+## Tests and validation
 
-- `logistic_regression_pipeline.joblib`
-- `random_forest_pipeline.joblib`
-- `rbf_svm_pipeline.joblib`
-- `gradient_boosting_pipeline.joblib`
-
-The QSVM artifact is `models/quantum/qsvm_pipeline.joblib`.
-Model artifacts are local, ignored by Git, and must be present in the deployment
-environment before prediction is available. The dashboard does not fit or
-export models at startup. Use the existing `app/export_*.py` commands only when
-you intentionally need to recreate an artifact from its preserved research
-implementation.
-
-## Report data handling
-
-The report upload is held in Streamlit's in-memory upload/session handling and
-sent to the local OCR worker through stdin. The worker writes no report or
-extracted-value files and does not call a network OCR service. Candidate values,
-editable fields, confirmations, and prediction outputs remain in the active
-Streamlit session until **Clear report and extracted values** is used or that
-session ends. The clear action removes these session keys. The subprocess has a
-90-second timeout; its pipes and PDF document handles are closed on completion,
-and timeout termination is handled by `subprocess.run`.
-
-Run `python -m app.verify_qsvm` to independently reconstruct Notebook 05 and
-compare the 154 held-out outputs. The verifier is a manual command, not part
-of app startup, and does not write any artifacts or research result files.
-Run `python -m app.analyze_qsvm_metrics` to inspect score orientation and
-compare current AUC/AP calculations with the archived QSVM metrics; it reuses
-the saved pipeline and never refits or writes results.
-
-Run the automated inference, report-field mapping, error-handling, and
-Streamlit end-to-end upload/review/confirmation checks with
-`python -m unittest discover -s app/tests -v` from the repository root.
-
-## Deployment checks
-
-From a clean checkout, create Python 3.15 `venv` and Python 3.12
-`.venv-documents` as above, install the respective requirements, and ensure the
-local model artifacts above are provisioned. Then run from the repository root:
+Run from the repository root in the application environment:
 
 ```powershell
-python -m pip check
+# Application, inference, extraction rules, errors, and report workflow
+python -m unittest discover -s app\tests -v
+
+# Synthetic OCR fixtures (requires the Python 3.12 worker)
 python -m app.validate_ocr
-python -m unittest discover -s app/tests -v
-python -m streamlit run app/dashboard.py --server.address 127.0.0.1
+
+# Compare reconstructed QSVM held-out predictions with its saved artifact
+python -m app.verify_qsvm
+
+# Inspect QSVM metric orientation/calculations
+python -m app.analyze_qsvm_metrics
 ```
 
-The OCR worker path is resolved relative to the repository, not the current
-working directory. Set `QD_OCR_PYTHON` if the Python 3.12 worker lives elsewhere.
-This setup has been validated as a local Windows research prototype; remote
-hosting needs a deployment-specific review of artifact provisioning, network
-exposure, session isolation, and resource limits. For a local-only launch, bind
-the server to loopback with `--server.address 127.0.0.1`; explicitly choose and
-secure a broader bind address only when remote access is intended.
+OCR fixtures exercise resolution, rotation, alternate layout, multiple glucose readings, missing units, scanned PDFs, and safe rejection of corrupt or password-protected PDFs. They validate software behavior on synthetic data only; they do not establish general medical-report extraction accuracy.
 
-Export scripts are in `app/export_*.py`. The dashboard never trains or creates
-model artifacts at startup.
+## Output interpretation and privacy
 
-This is a research prototype, not a clinically validated diagnostic service.
-Positive-class probability estimates are not calibrated.
+- Binary outputs are labeled as diabetes class (1) or non-diabetes class (0), matching the research target. They are not diagnoses.
+- Classical positive-class probabilities are uncalibrated model estimates, not clinical risk scores.
+- QSVM decision scores are uncalibrated and are not probabilities.
+- Historical research metrics describe the held-out study set; they are not confidence values for a new input.
+- Model outputs remain separate. Agreement is not proof of correctness, and no unvalidated ensemble is used.
+- The app is a local research prototype. The documented Windows configuration binds to loopback; remote deployment requires a separate security and privacy review.
+
+## Dependencies
+
+- `requirements.txt` at the repository root: general notebook/research dependencies.
+- [`requirements.txt`](requirements.txt): pinned Streamlit and inference dependencies for the app.
+- [`requirements-documents.txt`](requirements-documents.txt): OCR and PDF worker dependencies for Python 3.12.
+
+The OCR native dependencies were validated on the target Windows machine in a repository-local `.venv-documents` environment. Windows Application Control blocked one attempted worker environment located under `%TEMP%`; if Windows rejects a native OCR dependency, install the worker in a permitted repository-local directory and rerun `python -m app.validate_ocr`.
