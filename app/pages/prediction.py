@@ -11,6 +11,17 @@ from app.services.classical_inference import ARTIFACTS, predict_classical
 MODEL_CHOICES = [*ARTIFACTS, "QSVM"]
 
 
+def _clear_manual_prediction() -> None:
+    """Create fresh widget state and clear the current prediction output."""
+    st.session_state["manual_form_epoch"] = int(
+        st.session_state.get("manual_form_epoch", 0)
+    ) + 1
+    st.session_state.pop("last_live_model_predictions", None)
+
+
+manual_form_epoch = int(st.session_state.get("manual_form_epoch", 0))
+
+
 st.markdown(
     """
     <style>
@@ -66,6 +77,13 @@ with left:
     with st.container(border=True):
         st.markdown('<div class="panel-title">Medical parameters</div>', unsafe_allow_html=True)
         st.markdown('<div class="panel-sub">Enter values from a measured report. Fields start blank; no values are prefilled.</div>', unsafe_allow_html=True)
+        st.button(
+            "Clear input values",
+            key="clear_manual_prediction_button",
+            type="secondary",
+            on_click=_clear_manual_prediction,
+            help="Clear all eight manual measurements and the current prediction output.",
+        )
 
         with st.form("manual_prediction", clear_on_submit=False):
             col_a, col_b = st.columns(2, gap="large")
@@ -97,13 +115,14 @@ with left:
                         step=step,
                         placeholder="Enter measured value",
                         help=help_text,
-                        key=f"feature_{name}",
+                        key=f"feature_{name}_{manual_form_epoch}",
                     )
             selected_models = st.multiselect(
                 "Models to run",
                 options=MODEL_CHOICES,
                 default=MODEL_CHOICES,
                 help="Each selected model is evaluated independently using its own saved pipeline.",
+                key=f"manual_selected_models_{manual_form_epoch}",
             )
             submitted = st.form_submit_button("Run selected predictions", type="primary", width="stretch")
 
