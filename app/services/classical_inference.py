@@ -45,7 +45,16 @@ def load_classical_model(model_name: str) -> dict[str, Any]:
     artifact_path = ARTIFACTS[model_name]
     if not artifact_path.is_file():
         raise FileNotFoundError(f"{model_name} artifact not found at {artifact_path}")
-    artifact = joblib.load(artifact_path)
+    try:
+        artifact = joblib.load(artifact_path)
+    except (ImportError, OSError) as exc:
+        raise RuntimeError(
+            f"Could not load {model_name}: a compiled Python dependency failed to load. "
+            "On this Windows machine, Application Control may be blocking scikit-learn's "
+            "native extensions. Ask the device administrator to allow the installed "
+            "Python environment/dependencies, or run the app in an environment where "
+            "those dependencies are permitted."
+        ) from exc
     if artifact.get("model_name") != model_name or tuple(artifact.get("features", ())) != FEATURES:
         raise ValueError(f"Artifact metadata does not match {model_name}'s expected schema.")
     return artifact

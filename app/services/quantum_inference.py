@@ -23,7 +23,16 @@ def load_qsvm(artifact_path: Path | str = QSVM_ARTIFACT_PATH) -> dict[str, Any]:
     path = Path(artifact_path)
     if not path.is_file():
         raise FileNotFoundError(f"QSVM inference artifact not found at {path}")
-    artifact = joblib.load(path)
+    try:
+        artifact = joblib.load(path)
+    except (ImportError, OSError) as exc:
+        raise RuntimeError(
+            "Could not load the QSVM artifact: a compiled Python dependency failed "
+            "to load. On this Windows machine, Application Control may be blocking "
+            "scikit-learn's native extensions. Ask the device administrator to allow "
+            "the installed Python environment/dependencies, or run the app in an "
+            "environment where those dependencies are permitted."
+        ) from exc
     if artifact.get("model_name") != "QSVM" or len(artifact.get("selected_features", ())) != N_QUBITS:
         raise ValueError(f"QSVM artifact metadata is invalid: {path}")
     return artifact

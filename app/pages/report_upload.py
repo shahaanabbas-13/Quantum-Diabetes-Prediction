@@ -17,6 +17,12 @@ from app.services.report_session import (
 )
 
 
+st.markdown(
+    "<style>[data-testid=\"InputInstructions\"] { display:none !important; }</style>",
+    unsafe_allow_html=True,
+)
+form_epoch = int(st.session_state.get("report_form_epoch", 0))
+widget_suffix = f"_{form_epoch}" if form_epoch else ""
 st.title("Medical report upload")
 st.caption("Reports are processed in memory on this computer. They are not written to disk or sent to an OCR service.")
 st.warning("Extracted values are candidates only. Confirm every feature, its unit, and its source before prediction. Random glucose is not substituted for fasting glucose, missing features are never guessed, and QSVM/VQC outputs are not diagnostic.")
@@ -31,7 +37,7 @@ uploaded = st.file_uploader(
     "Upload a medical report",
     type=["pdf", "png", "jpg", "jpeg"],
     max_upload_size=15,
-    key="medical_report_upload",
+    key=f"medical_report_upload{widget_suffix}",
     help="Maximum 15 MB. Extraction runs locally; the app does not retain the uploaded file on disk.",
 )
 
@@ -46,8 +52,8 @@ if uploaded is not None and st.button("Extract candidate values", type="primary"
         # Drop prior widget values so this rerun seeds the review form from the
         # newly extracted candidates. Confirmations always reset to unchecked.
         for feature in FEATURES:
-            st.session_state.pop(f"report_feature_{feature}", None)
-            st.session_state.pop(f"confirm_{feature}", None)
+            st.session_state.pop(f"report_feature_{feature}{widget_suffix}", None)
+            st.session_state.pop(f"confirm_{feature}{widget_suffix}", None)
         st.success(f"Extraction complete. Found {len(candidates)} candidate measurement(s).")
     except (ValueError, RuntimeError) as exc:
         st.error(str(exc))
@@ -107,12 +113,12 @@ with st.form("report_confirmed_prediction", clear_on_submit=False):
                 value=candidate_value,
                 step=step,
                 placeholder="Enter measured value",
-                key=f"report_feature_{feature}",
+                key=f"report_feature_{feature}{widget_suffix}",
             )
             confirmations[feature] = st.checkbox(
                 f"I confirm {feature}",
                 value=False,
-                key=f"confirm_{feature}",
+                key=f"confirm_{feature}{widget_suffix}",
             )
             if matches:
                 units = sorted({item["unit"] for item in matches})
@@ -124,7 +130,7 @@ with st.form("report_confirmed_prediction", clear_on_submit=False):
         "Models to run",
         options=[*ARTIFACTS, "QSVM"],
         default=[*ARTIFACTS, "QSVM"],
-        key="report_models_to_run",
+        key=f"report_models_to_run{widget_suffix}",
     )
     submitted = st.form_submit_button("Run confirmed predictions", type="primary", width="stretch")
 
@@ -163,7 +169,7 @@ if submitted:
                             st.metric("Positive-class probability estimate", f"{result['positive_class_probability_estimate']:.1%}")
                             st.caption("Uncalibrated model probability estimate, not medical risk.")
             st.caption("No consensus or diagnosis is produced. Extracted report content is not saved to disk.")
-        except (ValueError, FileNotFoundError) as exc:
+        except (ValueError, FileNotFoundError, RuntimeError) as exc:
             st.error(str(exc))
 
 st.caption("Pima dataset features do not cover every value commonly found in medical reports. Family history is not a substitute for DiabetesPedigreeFunction; fasting and random glucose are not interchangeable.")

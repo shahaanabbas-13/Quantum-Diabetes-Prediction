@@ -36,7 +36,8 @@ def extract_candidates_from_lines(
             "Glucose",
             re.compile(
                 r"\b(?:fasting(?:\s+(?:plasma|blood))?\s+glucose|glucose\s*,\s*fasting|FPG)\b"
-                r"[^\d\n]{0,24}(\d+(?:\.\d+)?)\s*(mg\s*/\s*dL|mmol\s*/\s*L)?",
+                r"[^\d\n]{0,24}(?P<value>\d+(?:\.\d+)?)\s*"
+                r"(?P<unit>mg\s*/\s*dL|mmol\s*/\s*L)?",
                 re.IGNORECASE,
             ),
             "mg/dL",
@@ -45,7 +46,8 @@ def extract_candidates_from_lines(
             "BloodPressure",
             re.compile(
                 r"\b(?:blood\s+pressure|BP)\b[^\d\n]{0,16}"
-                r"(\d{2,3})\s*/\s*(\d{2,3})\s*(mm\s*Hg|mmHg)?",
+                r"(?P<systolic>\d{2,3})\s*/\s*(?P<diastolic>\d{2,3})\s*"
+                r"(?P<unit>mm\s*Hg|mmHg)?",
                 re.IGNORECASE,
             ),
             "mmHg (diastolic component)",
@@ -55,26 +57,32 @@ def extract_candidates_from_lines(
             re.compile(
                 # OCR commonly confuses capital I with lowercase l or digit 1.
                 r"\b(?:BM[I1l]|body\s+mass\s+index)\b[^\d\n]{0,16}"
-                r"(\d{1,2}(?:\.\d+)?)\s*(kg\s*/\s*m(?:2|²))?",
+                r"(?P<value>\d{1,2}(?:\.\d+)?)\s*(?P<unit>kg\s*/\s*m(?:2|²))?",
                 re.IGNORECASE,
             ),
             "kg/m²",
         ),
         (
             "Age",
-            re.compile(r"\bage\b[^\d\n]{0,12}(\d{1,3})\s*(years?|yrs?)?\b", re.IGNORECASE),
+            re.compile(
+                r"\bage\b[^\d\n]{0,12}(?P<value>\d{1,3})\s*(?P<unit>years?|yrs?)?\b",
+                re.IGNORECASE,
+            ),
             "years",
         ),
         (
             "Pregnancies",
-            re.compile(r"\b(?:pregnancies|gravida)\b[^\d\n]{0,12}(\d{1,2})\b", re.IGNORECASE),
+            re.compile(
+                r"\b(?:pregnancies|gravida)\b[^\d\n]{0,40}(?P<value>\d{1,2})\b",
+                re.IGNORECASE,
+            ),
             "count",
         ),
         (
             "SkinThickness",
             re.compile(
-                r"\btriceps\s+(?:skin\s*)?(?:fold|thickness)\b[^\d\n]{0,16}"
-                r"(\d{1,3}(?:\.\d+)?)\s*(mm)?",
+                r"\b(?:triceps\s+(?:skin\s*)?(?:fold|thickness)|skin\s+thickness)\b"
+                r"[^\d\n]{0,40}(?P<value>\d{1,3}(?:\.\d+)?)\s*(?P<unit>mm)?",
                 re.IGNORECASE,
             ),
             "mm",
@@ -82,12 +90,22 @@ def extract_candidates_from_lines(
         (
             "Insulin",
             re.compile(
-                r"(?:\b(?:2\s*[- ]?\s*(?:hour|hr)|2h)\b[^\n]{0,24}\binsulin\b|"
-                r"\binsulin\b[^\n]{0,24}\b(?:2\s*[- ]?\s*(?:hour|hr)|2h)\b)"
-                r"[^\d\n]{0,12}(\d+(?:\.\d+)?)\s*(?:μ|u|µ)?IU\s*/\s*mL",
+                r"\binsulin\b"
+                r"[^\d\n]{0,40}(?P<value>\d+(?:\.\d+)?)\s*"
+                r"(?P<unit>(?:[μµu]\s*)?I?U\s*/\s*mL)?",
                 re.IGNORECASE,
             ),
             "μU/mL (2-hour)" ,
+        ),
+        (
+            "DiabetesPedigreeFunction",
+            re.compile(
+                # OCR may merge the first two words ("Diabetespedigree").
+                r"\b(?:diabetes\s*)?pedigree\s+function\b[^\d\n]{0,40}"
+                r"(?P<value>\d+(?:\.\d+)?)\b",
+                re.IGNORECASE,
+            ),
+            "score",
         ),
     ]
 
@@ -98,19 +116,32 @@ def extract_candidates_from_lines(
             if not match:
                 continue
             if feature == "BloodPressure":
-                value = _numeric_value(match.group(2))  # The dataset uses diastolic pressure.
+                value = _numeric_value(match.group("diastolic"))  # Dataset uses diastolic pressure.
             else:
-                value = _numeric_value(match.group(1))
-            source_unit = match.group(match.lastindex or 0)
+                value = _numeric_value(match.group("value"))
+            source_unit = match.groupdict().get("unit")
             unit = expected_unit
-            if feature == "Glucose" and match.group(2):
-                source_unit = match.group(2)
+            if feature == "Glucose" and source_unit:
                 unit = re.sub(r"\s+", "", source_unit).replace("dL", "dL").replace("L", "L")
                 if "mmol" in unit.lower():
                     # Keep the candidate visible, but the UI will leave the model field blank.
                     unit = f"{unit} — not mapped to mg/dL"
             elif feature == "Glucose":
                 unit = "not stated; expected mg/dL"
+            elif feature in {"SkinThickness", "Insulin"} and not source_unit:
+                # Keep the value visible, but do not prefill a model field if its
+                # training-time measurement unit/context was not explicit.
+                unit = f"not stated; expected {expected_unit}"
+            elif feature == "Insulin":
+                explicit_timing = re.search(
+                    r"(?:\b(?:2\s*[- ]?\s*(?:hour|hr)|2h)\b[^\n]{0,24}\binsulin\b|"
+                    r"\binsulin\b[^\n]{0,24}\b(?:2\s*[- ]?\s*(?:hour|hr)|2h)\b|"
+                    r"\binsulin\b(?=[^\n]{0,40}\bdataset\s+feature\b))",
+                    text,
+                    re.IGNORECASE,
+                )
+                if not explicit_timing:
+                    unit = f"{source_unit} — timing not stated; model expects 2-hour insulin"
             candidates.append(
                 Candidate(
                     feature=feature,

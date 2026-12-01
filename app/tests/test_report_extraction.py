@@ -51,11 +51,88 @@ class ReportCandidateParsingTests(unittest.TestCase):
         rows = extract_candidates_from_lines([("Blood pressure 120/80 mmHg", 3, 0.95)])
         self.assertEqual([(row.feature, row.value) for row in rows], [("BloodPressure", 80)])
 
+    def test_tc03_explicit_dataset_measurements_extract_and_prefill_all_eight_fields(self) -> None:
+        lines = [
+            ("Fasting glucose 145 mg/dL", 1, None),
+            ("Age 42 years", 1, None),
+            ("BMI 33.6 kg/m²", 1, None),
+            ("Blood pressure 118/82 mmHg (systolic/diastolic)", 1, None),
+            ("Pregnancies (dataset feature) 3", 1, None),
+            ("Skin thickness (dataset feature) 32 mm", 1, None),
+            ("Insulin (dataset feature) 160 μU/mL", 1, None),
+            ("Diabetes pedigree function (dataset feature) 0.72", 1, None),
+        ]
+        candidates = extract_candidates_from_lines(lines)
+        actual = {candidate.feature: candidate.value for candidate in candidates}
+        expected = {
+            "Pregnancies": 3,
+            "Glucose": 145,
+            "BloodPressure": 82,
+            "SkinThickness": 32,
+            "Insulin": 160,
+            "BMI": 33.6,
+            "DiabetesPedigreeFunction": 0.72,
+            "Age": 42,
+        }
+        self.assertEqual(actual, expected)
+        self.assertEqual(
+            confirmed_candidate_defaults(
+                [
+                    {"feature": c.feature, "value": c.value, "unit": c.unit}
+                    for c in candidates
+                ],
+                tuple(expected),
+            ),
+            expected,
+        )
+
     def test_never_fabricates_pedigree_function(self) -> None:
         rows = extract_candidates_from_lines(
-            [("Age: 35 years; BMI: 28.4 kg/m2", 1, 0.9)]
+            [
+                ("Age: 35 years; BMI: 28.4 kg/m2", 1, 0.9),
+                ("Family history of diabetes: 0.72", 1, 0.9),
+            ]
         )
         self.assertEqual({row.feature for row in rows}, {"Age", "BMI"})
+
+    def test_insulin_requires_two_hour_or_explicit_dataset_feature_context(self) -> None:
+        rows = extract_candidates_from_lines(
+            [
+                ("Insulin: 160 μU/mL", 1, 0.99),
+                ("2-hour insulin: 160 μU/mL", 1, 0.99),
+            ]
+        )
+        self.assertEqual([(row.feature, row.value) for row in rows], [("Insulin", 160), ("Insulin", 160)])
+        self.assertIn("timing not stated", rows[0].unit.lower())
+        self.assertEqual(rows[1].unit, "μU/mL (2-hour)")
+        self.assertIsNone(
+            confirmed_candidate_defaults(
+                [{"feature": row.feature, "value": row.value, "unit": row.unit} for row in rows[:1]],
+                ("Insulin",),
+            )["Insulin"]
+        )
+
+    def test_tc06_joined_pedigree_label_is_extracted(self) -> None:
+        rows = extract_candidates_from_lines(
+            [
+                ("Blood pressure:120/90mmHg(systolic/diastolic)", 1, 0.98),
+                ("Insulin: 185 uU/mL", 1, 0.97),
+                ("Diabetespedigree function:0.95", 1, 0.96),
+            ]
+        )
+        candidates = {row.feature: row for row in rows}
+        self.assertEqual(candidates["BloodPressure"].value, 90)
+        self.assertEqual(candidates["Insulin"].value, 185)
+        self.assertIn("timing not stated", candidates["Insulin"].unit.lower())
+        self.assertEqual(
+            (candidates["DiabetesPedigreeFunction"].value, candidates["DiabetesPedigreeFunction"].unit),
+            (0.95, "score"),
+        )
+        defaults = confirmed_candidate_defaults(
+            [{"feature": row.feature, "value": row.value, "unit": row.unit} for row in rows],
+            ("BloodPressure", "Insulin", "DiabetesPedigreeFunction"),
+        )
+        self.assertEqual(defaults, {"BloodPressure": 90, "Insulin": None, "DiabetesPedigreeFunction": 0.95})
 
 
 class ReportFailureAndLifecycleTests(unittest.TestCase):
@@ -139,7 +216,10 @@ class ReportFailureAndLifecycleTests(unittest.TestCase):
             "unrelated_dashboard_preference": "dark",
         }
         clear_sensitive_report_state(state)
-        self.assertEqual(state, {"unrelated_dashboard_preference": "dark"})
+        self.assertEqual(
+            state,
+            {"unrelated_dashboard_preference": "dark", "report_form_epoch": 1},
+        )
 
 
 if __name__ == "__main__":

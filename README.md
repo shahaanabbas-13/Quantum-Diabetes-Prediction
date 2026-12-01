@@ -188,9 +188,14 @@ python -m app.verify_qsvm
 
 # Inspect the documented QSVM score orientation and metric calculations
 python -m app.analyze_qsvm_metrics
+
+# Replay all 16 supplied synthetic cases (CSV is from the external test pack)
+python -m app.verify_synthetic_test_cases "C:\path\to\synthetic_test_cases_16.csv"
 ```
 
 The verification and analytics commands do not retrain models or overwrite research outputs. The QSVM verifier requires the saved QSVM artifact. The OCR validation uses synthetic fixtures and does not establish general extraction accuracy across real medical reports.
+
+The 16-case inference output is recorded in [`app/SYNTHETIC_TEST_CASES.md`](app/SYNTHETIC_TEST_CASES.md). The supplied profiles have no verified outcome labels; this is a reproducibility and application smoke test, not an accuracy evaluation. All model outputs remain individual, and QSVM decision scores are not probabilities.
 
 ## Limitations and responsible use
 

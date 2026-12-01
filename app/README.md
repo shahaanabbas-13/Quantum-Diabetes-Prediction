@@ -34,6 +34,16 @@ models/quantum/qsvm_pipeline.joblib
 
 If an artifact is missing, the relevant prediction reports that it cannot load. Artifacts are intentionally ignored by Git and should be obtained from a trusted project artifact store or reconstructed with the explicit commands documented in the root README.
 
+### Windows Application Control blocks scikit-learn
+
+Before starting Streamlit, check that the app environment can import scikit-learn's native extensions:
+
+```powershell
+python -c "from sklearn.impute import KNNImputer; from sklearn.ensemble import RandomForestClassifier; print('scikit-learn native imports OK')"
+```
+
+If Windows reports that `_argkmin`, `_cd_fast`, `_criterion`, or another `.pyd` file was blocked by an Application Control policy, model inference cannot run in that environment. This is a Windows device policy block, not an input-value or model-artifact error. Ask the device administrator to permit the installed Python environment and its scikit-learn dependencies, or run the app on a machine/environment where they are allowed. The app now displays a readable message for this failure instead of the full Streamlit traceback.
+
 ## Optional PDF and image extraction
 
 The main app uses Python 3.15. The OCR worker runs in a separate Python 3.12 environment. From the repository root in PowerShell:
@@ -75,6 +85,14 @@ python -m app.analyze_qsvm_metrics
 ```
 
 OCR fixtures exercise resolution, rotation, alternate layout, multiple glucose readings, missing units, scanned PDFs, and safe rejection of corrupt or password-protected PDFs. They validate software behavior on synthetic data only; they do not establish general medical-report extraction accuracy.
+
+To replay the 16 supplied synthetic manual-input cases through all five saved inference pipelines, provide the CSV from the external test pack:
+
+```powershell
+python -m app.verify_synthetic_test_cases "C:\path\to\synthetic_test_cases_16.csv"
+```
+
+This smoke test does not train models or calculate accuracy. Its results and the TC06 diastolic-pressure correction are recorded in [SYNTHETIC_TEST_CASES.md](SYNTHETIC_TEST_CASES.md).
 
 ## Output interpretation and privacy
 

@@ -26,6 +26,16 @@ EXPECTED = {
     "BMI": 31.2,
     "BloodPressure": 80.0,
 }
+TC03_EXPECTED = {
+    "Pregnancies": 3.0,
+    "Glucose": 145.0,
+    "BloodPressure": 82.0,
+    "SkinThickness": 32.0,
+    "Insulin": 160.0,
+    "BMI": 33.6,
+    "DiabetesPedigreeFunction": 0.72,
+    "Age": 42.0,
+}
 
 
 def synthetic_report_image(
@@ -53,14 +63,39 @@ def synthetic_report_image(
     return image
 
 
-def validate(file_name: str, content: bytes) -> None:
+def synthetic_tc03_report_image() -> Image.Image:
+    """Synthetic image matching the visible eight-field TC03 test table."""
+    return synthetic_report_image(
+        size=(2200, 1200),
+        font_size=42,
+        lines=[
+            "SYNTHETIC TC03 OCR VALIDATION ONLY",
+            "Fasting glucose 145 mg/dL",
+            "Age 42 years",
+            "BMI 33.6 kg/m2",
+            "Blood pressure 118/82 mmHg (systolic/diastolic)",
+            "Pregnancies (dataset feature) 3",
+            "Skin thickness (dataset feature) 32 mm",
+            # Use ASCII micro-U notation so OCR backends with limited Greek-
+            # character recognition don't turn the unit into an unrelated glyph.
+            "Insulin (dataset feature) 160 uU/mL",
+            "Diabetes pedigree function (dataset feature) 0.72",
+        ],
+    )
+
+
+def validate(
+    file_name: str,
+    content: bytes,
+    expected: dict[str, float] = EXPECTED,
+) -> None:
     candidates = extract_candidates_locally(file_name, content)
     actual: dict[str, float] = {}
     for candidate in candidates:
         actual[candidate.feature] = candidate.value
-    if not all(actual.get(feature) == value for feature, value in EXPECTED.items()):
+    if not all(actual.get(feature) == value for feature, value in expected.items()):
         raise AssertionError(
-            f"{file_name} candidate mismatch: expected {EXPECTED}, got {actual}; "
+            f"{file_name} candidate mismatch: expected {expected}, got {actual}; "
             "review the OCR runtime output for extraction details."
         )
     print(f"PASS {file_name}: {actual}")
@@ -80,6 +115,11 @@ def main() -> None:
     image_bytes = BytesIO()
     image.save(image_bytes, format="PNG")
     validate("synthetic_validation.png", image_bytes.getvalue())
+
+    tc03_image = synthetic_tc03_report_image()
+    tc03_bytes = BytesIO()
+    tc03_image.save(tc03_bytes, format="PNG")
+    validate("synthetic_tc03_all_eight_features.png", tc03_bytes.getvalue(), TC03_EXPECTED)
 
     # Lower resolution, smaller type, alternate layout, and slight skew.
     low_resolution = synthetic_report_image(size=(1000, 420), font_size=38)

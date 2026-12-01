@@ -7,15 +7,21 @@ from typing import MutableMapping, Any
 
 def clear_sensitive_report_state(state: MutableMapping[str, Any]) -> None:
     """Clear report candidates, editable inputs, confirmations, and predictions."""
+    state["report_form_epoch"] = int(state.get("report_form_epoch", 0)) + 1
     fixed_keys = {
         "medical_report_upload",
         "report_candidates",
         "report_models_to_run",
         "last_live_model_predictions",
     }
-    feature_prefixes = ("report_feature_", "confirm_")
+    widget_prefixes = (
+        "medical_report_upload_",
+        "report_feature_",
+        "confirm_",
+        "report_models_to_run_",
+    )
     for key in list(state):
-        if key in fixed_keys or key.startswith(feature_prefixes):
+        if key in fixed_keys or key.startswith(widget_prefixes):
             state.pop(key, None)
 
 

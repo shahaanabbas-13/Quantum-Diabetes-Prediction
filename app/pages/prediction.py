@@ -14,6 +14,7 @@ MODEL_CHOICES = [*ARTIFACTS, "QSVM"]
 st.markdown(
     """
     <style>
+    [data-testid="InputInstructions"] { display:none !important; }
     :root { --ink:#122235; --muted:#66778a; --teal:#119b89; --blue:#5578df; }
     html, body, [class*="css"] { font-family:'Segoe UI',system-ui,sans-serif; }
     .stApp { background:linear-gradient(180deg,#f7fafc 0%,#f2f6f9 100%); }
@@ -82,8 +83,15 @@ with left:
             for index, (name, unit, step, help_text) in enumerate(field_spec):
                 target_col = col_a if index % 2 == 0 else col_b
                 with target_col:
+                    # The dataset's blood-pressure feature is diastolic. Make
+                    # that explicit in the visible label, not only in help text.
+                    field_label = (
+                        "Blood pressure (diastolic, mmHg)"
+                        if name == "BloodPressure"
+                        else f"{name} ({unit})"
+                    )
                     values[name] = st.number_input(
-                        f"{name} ({unit})",
+                        field_label,
                         min_value=0.0,
                         value=None,
                         step=step,
@@ -171,7 +179,7 @@ if submitted:
                             elif "quantum_decision_score" in result:
                                 st.metric("QSVM decision score", f"{result['quantum_decision_score']:.4f}")
                                 st.caption("Uncalibrated decision score; not a probability or medical risk estimate.")
-        except (ValueError, FileNotFoundError) as exc:
+        except (ValueError, FileNotFoundError, RuntimeError) as exc:
             st.error(str(exc))
 
 st.caption("Model output reflects the saved research pipeline. Agreement between models, when added, will not be treated as proof of correctness.")
