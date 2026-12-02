@@ -76,29 +76,45 @@ The Streamlit process does not train models or create artifacts at startup. The 
 
 ## Clone and run the demo
 
-The commands below are for **Windows PowerShell**, matching the verified local setup. From a terminal, clone the repository and enter its directory:
+Choose the instructions for your operating system. Replace `<repository-url>` with the Git clone URL for this project.
+
+### Windows (PowerShell)
+
+Prerequisites: Git and Python 3.15.
 
 ```powershell
 git clone <repository-url>
 cd Quantum-Diabetes-Prediction
-```
 
-### 1. Create the application environment
-
-The verified app environment uses Python 3.15:
-
-```powershell
 py -3.15 -m venv venv
 .\venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r app\requirements.txt
 ```
 
-### 2. Provision inference artifacts
+### Ubuntu or WSL2 (Bash)
 
-The five fitted artifacts are stored under `models/`, which is intentionally excluded from Git. A fresh clone therefore has the code and research outputs, but **cannot run predictions until the artifacts are provisioned**.
+The tested WSL2 setup uses Python 3.14.4. Keep the project in the Linux filesystem (such as `~/projects`) rather than under `/mnt/c`.
 
-Preferred: obtain the five already-approved artifacts from the project owner or a trusted artifact store and place them at these exact paths:
+```bash
+sudo apt update
+sudo apt install -y git python3 python3-venv python3-pip
+
+mkdir -p ~/projects
+cd ~/projects
+git clone <repository-url> Quantum-Diabetes-Prediction
+cd Quantum-Diabetes-Prediction
+
+python3 --version
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r app/requirements.txt
+```
+
+### Provision inference artifacts (required for predictions)
+
+A fresh clone does not contain the fitted model artifacts because `models/` is excluded from Git. Obtain the approved artifacts from the project owner or trusted artifact storage and place them at these paths:
 
 ```text
 models/classical/logistic_regression_pipeline.joblib
@@ -108,9 +124,9 @@ models/classical/gradient_boosting_pipeline.joblib
 models/quantum/qsvm_pipeline.joblib
 ```
 
-Alternatively, if you have the tracked dataset and research outputs and explicitly want to reconstruct the fitted inference artifacts, run the export modules from the repository root in the application environment:
+Without these files, the dashboard can start but cannot produce predictions. If approved copies are unavailable and you explicitly choose to fit and export replacement artifacts, run these commands from the repository root with the app environment active:
 
-```powershell
+```bash
 python -m app.export_logistic_regression
 python -m app.export_random_forest
 python -m app.export_rbf_svm
@@ -118,31 +134,35 @@ python -m app.export_gradient_boosting
 python -m app.export_qsvm
 ```
 
-These commands **fit models** and write new files only under `models/`. The QSVM export performs a quantum-kernel training calculation and may take several minutes. Each exporter refuses to overwrite an artifact already at its output path. Exporting is not required when trusted artifacts are available. No export command changes notebooks or `results/`.
+These commands fit models and write artifacts only under `models/`. The QSVM export can take several minutes. Exporters refuse to overwrite existing artifacts. The dashboard itself does not train models. No export command changes notebooks or archived files in `results/`.
 
-### 3. Set up local report extraction (optional)
+### Optional: enable PDF and image report extraction
 
-Manual prediction and research pages do not need the OCR environment. For PDF/image report uploads, create the separate Python 3.12 worker environment:
+Manual prediction does not require the OCR worker. For report upload, install its dependencies in a separate Python 3.12 environment.
+
+Windows PowerShell:
 
 ```powershell
-deactivate
 py -3.12 -m venv .venv-documents
-.\.venv-documents\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r app\requirements-documents.txt
-deactivate
-.\venv\Scripts\Activate.ps1
+.\.venv-documents\Scripts\python.exe -m pip install --upgrade pip
+.\.venv-documents\Scripts\python.exe -m pip install -r app\requirements-documents.txt
+$env:QD_OCR_PYTHON = "$PWD\.venv-documents\Scripts\python.exe"
 ```
 
-The app uses `.venv-documents\Scripts\python.exe` by default. If the worker is installed elsewhere, set `QD_OCR_PYTHON` to its Python executable before starting Streamlit:
+Ubuntu or WSL2 (Python 3.12 must be installed):
 
-```powershell
-$env:QD_OCR_PYTHON = "C:\path\to\worker\Scripts\python.exe"
+```bash
+python3.12 -m venv .venv-documents
+.venv-documents/bin/python -m pip install --upgrade pip
+.venv-documents/bin/python -m pip install -r app/requirements-documents.txt
+export QD_OCR_PYTHON="$PWD/.venv-documents/bin/python"
 ```
 
-### 4. Check setup and start the demo
+### Check setup and start the app
 
-From the repository root, with the application environment active:
+Run these commands from the repository root after activating the application environment. The test suite is optional; it does not alter research outputs.
+
+Windows PowerShell:
 
 ```powershell
 python -m pip check
@@ -150,13 +170,24 @@ python -m unittest discover -s app\tests -v
 python -m streamlit run app\dashboard.py --server.address 127.0.0.1
 ```
 
-Open the local URL printed by Streamlit (usually `http://localhost:8501`). Binding to `127.0.0.1` keeps the demo on the local machine. OCR validation uses synthetic fixtures only and is optional if report upload is not being used:
+Ubuntu or WSL2:
 
-```powershell
+```bash
+python -m pip check
+python -m unittest discover -s app/tests -v
+python -m streamlit run app/dashboard.py --server.address 127.0.0.1
+```
+
+Open [http://127.0.0.1:8501](http://127.0.0.1:8501) in your browser. Stop Streamlit with **Ctrl+C** in the terminal. If Windows Application Control blocks a scikit-learn native `.pyd` file, run the app in Ubuntu/WSL2 or another permitted Python environment.
+
+Optional OCR fixture validation (synthetic fixtures only):
+
+```bash
 python -m app.validate_ocr
 ```
 
-For a short path-only launch checklist and troubleshooting, see [`app/README.md`](app/README.md).
+For troubleshooting and app-specific details, see [`app/README.md`](app/README.md).
+
 
 ## Research notebook setup
 
@@ -206,7 +237,7 @@ The 16-case inference output is recorded in [`app/SYNTHETIC_TEST_CASES.md`](app/
 - Classical probability estimates are uncalibrated; QSVM decision scores are not probabilities. No individual medical risk score is produced.
 - VQC has archived research metrics, but no live inference, because the original trained weights are unavailable.
 - No quantum advantage, general OCR accuracy, or clinical diagnostic validity is claimed.
-- The tested setup is a local Windows research prototype. Remote hosting requires a separate review of access control, artifact delivery, privacy, session isolation, and resource limits.
+- The app is a local research prototype. Remote hosting requires a separate review of access control, artifact delivery, privacy, session isolation, and resource limits.
 
 ## License and dataset terms
 
